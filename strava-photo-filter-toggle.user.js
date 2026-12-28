@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Strava Feed Filters
 // @namespace    https://github.com/rrokot/strava-hide-posts-without-photos
-// @version      5.54.2
+// @version      5.55.0
 // @description  Hide virtual rides, posts without photos and chosen activity types in your Strava feed.
 // @author       https://www.strava.com/athletes/5931245
 // @homepageURL  https://github.com/rrokot/strava-feed-filters
