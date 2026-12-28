@@ -1,632 +1,392 @@
 (function() {
     'use strict';
 
-    const FEED_CONTAINER_SELECTOR = '.feature-feed';
-    const FEED_ENTRY_SELECTOR = '[data-testid="web-feed-entry"]';
-    const FEED_SOURCE_INPUT_ID = 'feedFilter';
-    const FILTER_WRAPPER_ID = 'strava-feed-filter-toggles';
-    const FILTER_CONTROL_ROW_ID = 'strava-feed-filter-controls-row';
-    const FEED_TYPE_TOGGLE_ID = 'strava-feed-type-toggle';
-    const DROPDOWN_REVEAL_ID = 'strava-feed-dropdown-reveal';
-    const STYLE_ELEMENT_ID = 'strava-feed-filter-styles';
-    const MEDIA_SELECTOR = '[data-testid="photo"], [data-testid="video"]';
-    // Strava renders its own generated pictures (e.g. the weight-training muscle
-    // heatmap) as "photo" too; they come from sport-image.strava.com, while real
-    // uploads come from CloudFront.
-    const GENERATED_IMAGE_SELECTOR = 'img[src*="//sport-image.strava.com/"]';
-    const ACTIVITY_TAG_SELECTOR = '[data-testid="tag"]';
-    const ACTIVITY_TYPE_TITLE_SELECTOR = 'svg[data-testid="activity-icon"] title';
+    const { athleteIdPreload, initialI18nStore, initialLanguage } = window.__NEXT_DATA__.props;
+    const MY_ATHLETE_HREF = `/athletes/${athleteIdPreload}`;
+    const STRAVA_ACTIVITY_TYPE_LABELS = initialI18nStore[initialLanguage].views.activity_types;
+
+    const FEED_ENTRY_SELECTOR = '.feature-feed [data-testid="web-feed-entry"]';
+    const KUDOS_BUTTON_SELECTOR = '.feature-feed [data-testid="kudos_button"]';
     const UNFILLED_KUDOS_SELECTOR = 'svg[data-testid="unfilled_kudos"]';
     const OWNER_LINK_SELECTOR = '[data-testid="owners-name"], [data-testid="owner-avatar"]';
-    const HEADER_ATHLETE_LINK_SELECTOR = 'header a[href*="/athletes/"], nav a[href*="/athletes/"]';
-    // Strava's "Give a Gift" promo in the header: keep the link, drop its icon.
+    const MEDIA_SELECTOR = '[data-testid="photo"], [data-testid="video"]';
+    const STRAVA_GENERATED_IMAGE_SELECTOR = 'img[src*="//sport-image.strava.com/"]';
     const GIFT_PROMO_ICON_SELECTOR = 'a[href*="/gift"] img';
-    const ATHLETE_HREF_PATTERN = /\/athletes\/(\d+)/;
-    const ACTIVITY_TYPE_FILTER_ID = 'activityType';
+    const ACTIVITY_TYPE_TITLE_SELECTOR = 'svg[data-testid="activity-icon"] title';
+    const ACTIVITY_TYPE_TITLE_PREFIX = 'strava.activities.types_v2.';
+    const VIRTUAL_ACTIVITY_TYPE_PREFIX = `${ACTIVITY_TYPE_TITLE_PREFIX}virtual`;
+    const FEED_SOURCE_INPUT_ID = 'feedFilter';
+
+    const STYLE_ELEMENT_ID = 'strava-feed-filter-styles';
+    const CONTROLS_ID = 'strava-feed-filter-controls';
+    const FEED_SOURCES_ID = 'strava-feed-filter-sources';
+    const FEED_TABS_ID = 'strava-feed-filter-tabs';
+    const FEED_DROPDOWN_BUTTON_ID = 'strava-feed-filter-dropdown-button';
+    const FILTER_BUTTONS_ID = 'strava-feed-filter-toggles';
+    const ACTIVITY_TYPE_MENU_ID = 'strava-feed-filter-type-menu';
     const ACTIVITY_TYPE_STORAGE_KEY = 'stravaHiddenActivityTypes';
-    // Strava's design tokens (CSS custom properties on :root); the second value
-    // is what the token held when this was written, in case it disappears.
-    const STRAVA_ORANGE = 'var(--color-coreo3, #fc5200)';
-    const STRAVA_BLACK = 'var(--color-coreasphalt, #000)';
-    const STRAVA_TEXT = 'var(--color-extendedneutraln1, #21211f)';
-    const STRAVA_TEXT_SECONDARY = 'var(--color-extendedneutraln2, #43423f)';
-    const STRAVA_TEXT_MUTED = 'var(--color-extendedneutraln3, #64635e)';
-    const STRAVA_ICON_INACTIVE = 'var(--color-extendedneutraln4, #918e89)';
-    const STRAVA_BORDER = 'var(--color-extendedneutraln5, #e0e0de)';
-    const STRAVA_RADIUS = 'var(--border-radius-sm, 4px)';
-    const BUTTON_ACTIVE_COLOR = STRAVA_ORANGE;
-    const BUTTON_INACTIVE_COLOR = STRAVA_ICON_INACTIVE;
-    const FEED_TAB_ACTIVE_COLOR = STRAVA_BLACK;
-    const FEED_TAB_INACTIVE_COLOR = STRAVA_TEXT_SECONDARY;
-    // Look, cursor and centering come from the Strava button class borrowed in
-    // applyStravaKudosButtonClass; this only makes the buttons small and borderless.
-    const FILTER_BUTTON_STYLE = `
-        position:relative;
-        width:28px; height:28px; padding:4px;
-        border:none; line-height:1;
-    `;
-    const ACTIVITY_TYPE_MENU_ROWS_PER_COLUMN = 12;
     const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 
     const FOLLOWING_FEED = 'following';
     const MY_ACTIVITY_FEED = 'my_activity';
-    const FEED_TYPES = [
-        { id: FOLLOWING_FEED, label: 'Following', url: '/dashboard' },
-        { id: MY_ACTIVITY_FEED, label: 'My Activity', url: `/dashboard?feed_type=${MY_ACTIVITY_FEED}` }
-    ];
+    const FEED_TABS = new Map([
+        [FOLLOWING_FEED, createElement('a', { href: '/dashboard', textContent: 'Following' })],
+        [MY_ACTIVITY_FEED, createElement('a', { href: `/dashboard?feed_type=${MY_ACTIVITY_FEED}`, textContent: 'My Activity' })]
+    ]);
 
-    // updateTrackedEntry tags each feed entry with hiddenEntryAttribute when a
-    // filter would hide it; the CSS hides tagged entries only while the filter's
-    // activeBodyClass is on <body>. Turning a filter on or off flips one class
-    // and never rescans the feed.
-    const FEED_FILTERS = [
-        {
-            id: 'photo',
-            title: 'Hide posts without photos or videos',
-            storageKey: 'stravaPhotoFilterEnabled',
-            defaultEnabled: true,
-            hiddenEntryAttribute: 'data-strava-no-media-entry',
-            activeBodyClass: 'strava-hide-no-photo',
-            hidesEntry: entry => !entry.hasMedia,
-            iconFactory: createCameraIcon
+    const hiddenActivityTypes = new Set(JSON.parse(localStorage.getItem(ACTIVITY_TYPE_STORAGE_KEY) ?? '[]'));
+    const knownActivityTypes = new Set(hiddenActivityTypes);
+
+    const activityTypeFilter = {
+        id: 'activity-type',
+        get enabled() {
+            return hiddenActivityTypes.size > 0;
         },
-        {
+        hidesEntry: hasOnlyHiddenActivityTypes,
+        button: createButton({ title: 'Filter by activity type' }, createFunnelIcon())
+    };
+    const FEED_FILTERS = [
+        createToggleFilter({
+            id: 'media',
+            title: 'Hide posts without photos or videos',
+            icon: createCameraIcon(),
+            storageKey: 'stravaPhotoFilterEnabled',
+            enabledByDefault: true,
+            hidesEntry: entry => !hasUploadedMedia(entry)
+        }),
+        createToggleFilter({
             id: 'virtual',
             title: 'Hide virtual activities',
+            icon: createTextIcon('VR'),
             storageKey: 'stravaVirtualFilterEnabled',
-            defaultEnabled: false,
-            hiddenEntryAttribute: 'data-strava-virtual-entry',
-            activeBodyClass: 'strava-hide-virtual',
-            hidesEntry: entry => entry.isVirtual,
-            iconFactory: () => createTextIcon('VR')
-        },
-        {
-            id: ACTIVITY_TYPE_FILTER_ID,
-            hiddenEntryAttribute: 'data-strava-hidden-activity-type-entry',
-            activeBodyClass: 'strava-hide-activity-types',
-            hidesEntry: entry => hasOnlyHiddenActivityTypes(entry.activityTypes)
-        },
-        {
-            id: 'unliked',
+            hidesEntry: isVirtualActivity
+        }),
+        activityTypeFilter,
+        createToggleFilter({
+            id: 'kudos',
             title: 'Show posts I have not liked yet',
+            icon: createFilledKudosIcon(),
             storageKey: 'stravaUnlikedFilterEnabled',
-            defaultEnabled: false,
             disabledOnMyActivityFeed: true,
-            hiddenEntryAttribute: 'data-strava-liked-entry',
-            activeBodyClass: 'strava-show-unliked',
-            hidesEntry: entry => !entry.canStillGiveKudos,
-            iconFactory: createFilledKudosIcon
-        },
-        {
+            hidesEntry: entry => !entry.querySelector(UNFILLED_KUDOS_SELECTOR)
+        }),
+        createToggleFilter({
             id: 'mine',
             title: 'Hide my own posts',
+            icon: createTextIcon('ME'),
             storageKey: 'stravaMineFilterEnabled',
-            defaultEnabled: false,
             disabledOnMyActivityFeed: true,
-            hiddenEntryAttribute: 'data-strava-mine-entry',
-            activeBodyClass: 'strava-hide-mine',
-            hidesEntry: entry => entry.isMyPost,
-            iconFactory: () => createTextIcon('ME')
-        }
+            hidesEntry: isMyPost
+        })
     ];
 
-    const TOGGLE_FILTERS = FEED_FILTERS.filter(filter => filter.id !== ACTIVITY_TYPE_FILTER_ID);
+    const activityTypeMenu = createElement('div', { id: ACTIVITY_TYPE_MENU_ID, popover: 'auto' });
+    const feedDropdown = createElement('div');
+    const controls = createElement('div', { id: CONTROLS_ID },
+        createElement('div', { id: FEED_SOURCES_ID },
+            createElement('div', { id: FEED_TABS_ID }, ...FEED_TABS.values()),
+            createFeedDropdownButton(),
+            feedDropdown
+        ),
+        createElement('div', { id: FILTER_BUTTONS_ID }, ...FEED_FILTERS.map(filter => filter.button)),
+        activityTypeMenu
+    );
 
-    let feedObserver = null;
-    let feedContainer = null;
-    let myAthleteId = null;
-    let stravaKudosButtonClass = null;
-    let dashboardRefreshScheduled = false;
-    const enabledToggleFilters = {};
-    const filterControls = {};
-    const filterMatchesByEntry = new Map();
-    const hiddenActivityTypes = new Set();
-    const activityTypeLabels = new Map();
+    function hiddenEntryAttribute(filter) {
+        return `data-strava-hidden-by-${filter.id}`;
+    }
 
-    function installFilterStyles() {
-        if (document.getElementById(STYLE_ELEMENT_ID)) {
-            return;
-        }
+    function activeFilterBodyClass(filter) {
+        return `strava-filter-active-${filter.id}`;
+    }
 
-        const hideRules = FEED_FILTERS.map(filter => `
-            body.${filter.activeBodyClass} ${FEED_CONTAINER_SELECTOR} ${FEED_ENTRY_SELECTOR}[${filter.hiddenEntryAttribute}="true"] {
+    function installStyles() {
+        const hiddenEntriesSelector = FEED_FILTERS
+            .map(filter => `body.${activeFilterBodyClass(filter)} ${FEED_ENTRY_SELECTOR}[${hiddenEntryAttribute(filter)}]`)
+            .join(', ');
+
+        const textContent = `
+            ${hiddenEntriesSelector}, ${GIFT_PROMO_ICON_SELECTOR} {
                 display: none !important;
             }
-        `).join('');
 
-        const style = document.createElement('style');
-        style.id = STYLE_ELEMENT_ID;
-        style.textContent = `
-            ${hideRules}
+            #${CONTROLS_ID} {
+                display: flex;
+                align-items: center;
+                gap: 32px;
+                width: max-content;
+                max-width: 100%;
 
-            ${GIFT_PROMO_ICON_SELECTOR} {
-                display: none !important;
+                button:focus:not(:focus-visible) {
+                    outline: none;
+                }
+            }
+
+            #${FEED_SOURCES_ID}, #${FEED_TABS_ID}, #${FILTER_BUTTONS_ID} {
+                display: flex;
+                flex-shrink: 0;
+                align-items: center;
+            }
+
+            #${FEED_SOURCES_ID} {
+                gap: 6px;
+            }
+
+            #${FEED_TABS_ID} {
+                gap: 8px;
+
+                a {
+                    border-bottom: 2px solid transparent;
+                    color: var(--color-extendedneutraln2);
+                    font-weight: 400;
+                    text-decoration: none;
+
+                    &[aria-current="page"] {
+                        border-color: var(--color-coreo3);
+                        color: var(--color-coreasphalt);
+                        font-weight: 700;
+                        pointer-events: none;
+                    }
+                }
+            }
+
+            #${FEED_DROPDOWN_BUTTON_ID} {
+                flex-shrink: 0;
+                padding: 2px 4px;
+                border: none;
+                line-height: 0;
+
+                &[aria-expanded="false"] + div {
+                    display: none;
+                }
+            }
+
+            #${FILTER_BUTTONS_ID} {
+                gap: 5px;
+
+                button {
+                    position: relative;
+                    width: 28px;
+                    height: 28px;
+                    padding: 4px;
+                    border: none;
+                    color: var(--color-extendedneutraln4);
+                    line-height: 1;
+
+                    &[aria-pressed="true"] {
+                        color: var(--color-coreo3);
+                    }
+
+                    &:not([data-hidden-count="0"])::after {
+                        content: attr(data-hidden-count);
+                        position: absolute;
+                        top: 0;
+                        right: 0;
+                        color: var(--color-coreasphalt);
+                        font-size: 10px;
+                        font-weight: 700;
+                        line-height: 1;
+                    }
+                }
+            }
+
+            #${ACTIVITY_TYPE_MENU_ID} {
+                position-anchor: auto;
+                inset: anchor(bottom) anchor(right) auto auto;
+                min-width: 190px;
+                margin: 6px 0 0;
+                padding: 0;
+                border: 1px solid var(--color-extendedneutraln5);
+                border-radius: var(--border-radius-sm);
+                background: var(--color-corewhite);
+                box-shadow: 0 6px 10px rgb(0 0 0 / 5%);
+                color: var(--color-extendedneutraln1);
+                font-size: 12px;
+                white-space: nowrap;
+
+                .type-menu-header {
+                    display: flex;
+                    align-items: center;
+                    justify-content: space-between;
+                    gap: 16px;
+                    padding: 8px 12px 4px;
+
+                    strong {
+                        font-size: 13px;
+                    }
+
+                    button {
+                        padding: 0;
+                        border: 0;
+                        background: none;
+                        color: var(--color-coreo3);
+                        cursor: pointer;
+                        font: inherit;
+                    }
+                }
+
+                &:not(:has(input:not(:checked))) .type-menu-header button {
+                    display: none;
+                }
+
+                .type-menu-empty {
+                    padding: 4px 12px 11px;
+                    color: var(--color-extendedneutraln3);
+                }
+
+                .type-menu-options {
+                    column-gap: 12px;
+                    padding: 0 6px 6px;
+
+                    &:has(:nth-child(13)) {
+                        column-count: 2;
+                    }
+
+                    &:has(:nth-child(25)) {
+                        column-count: 3;
+                    }
+                }
+
+                label {
+                    display: flex;
+                    align-items: center;
+                    gap: 6px;
+                    padding: 2px 6px;
+                    cursor: pointer;
+                    font-size: 12px;
+                    line-height: 16px;
+                }
+
+                input {
+                    flex-shrink: 0;
+                    width: 13px;
+                    height: 13px;
+                    margin: 0;
+                }
             }
         `;
-
-        document.head.appendChild(style);
+        document.head.append(createElement('style', { id: STYLE_ELEMENT_ID, textContent }));
     }
 
-    function readStoredPreference(key) {
-        try {
-            return localStorage.getItem(key);
-        } catch {
-            return null;
-        }
+    function createElement(tagName, properties, ...children) {
+        const element = Object.assign(document.createElement(tagName), properties);
+        element.append(...children);
+        return element;
     }
 
-    function tryPersistPreference(key, value) {
-        try {
-            localStorage.setItem(key, value);
-        } catch {
-            return;
-        }
+    function createButton(properties, icon) {
+        return createElement('button', { type: 'button', ...properties }, icon);
     }
 
-    function tryRemoveStoredPreference(key) {
-        try {
-            localStorage.removeItem(key);
-        } catch {
-            return;
-        }
-    }
-
-    function loadFilterPreferences() {
-        TOGGLE_FILTERS.forEach(filter => {
-            const savedValue = readStoredPreference(filter.storageKey);
-            enabledToggleFilters[filter.id] = savedValue === null ? filter.defaultEnabled : savedValue === 'true';
-        });
-
-        try {
-            const savedTypes = JSON.parse(readStoredPreference(ACTIVITY_TYPE_STORAGE_KEY) || '[]');
-            if (Array.isArray(savedTypes)) {
-                savedTypes.forEach(savedLabel => {
-                    const label = humanizeActivityType(String(savedLabel));
-                    const normalized = normalizeText(label);
-                    if (normalized) {
-                        hiddenActivityTypes.add(normalized);
-                        activityTypeLabels.set(normalized, label);
-                    }
-                });
-            }
-        } catch {
-            tryRemoveStoredPreference(ACTIVITY_TYPE_STORAGE_KEY);
-        }
-    }
-
-    function saveHiddenActivityTypes() {
-        const labels = [...hiddenActivityTypes].map(type => activityTypeLabels.get(type) || type);
-        tryPersistPreference(ACTIVITY_TYPE_STORAGE_KEY, JSON.stringify(labels));
-    }
-
-    function updateBadge(badge, count) {
-        if (badge) {
-            badge.textContent = count > 0 ? count : '';
-            badge.style.display = count > 0 ? 'block' : 'none';
-        }
-    }
-
-    function updateButtonStyle(button, enabled) {
-        if (button) {
-            button.style.color = enabled ? BUTTON_ACTIVE_COLOR : BUTTON_INACTIVE_COLOR;
-        }
-    }
-
-    function getCurrentFeedType() {
-        return new URLSearchParams(window.location.search).get('feed_type') === MY_ACTIVITY_FEED
-            ? MY_ACTIVITY_FEED
-            : FOLLOWING_FEED;
-    }
-
-    function isFilterEnabled(filter) {
-        return filter.id === ACTIVITY_TYPE_FILTER_ID
-            ? hiddenActivityTypes.size > 0
-            : enabledToggleFilters[filter.id];
-    }
-
-    function isFilterActiveOnFeed(filter, feedType) {
-        return isFilterEnabled(filter) && !(filter.disabledOnMyActivityFeed && feedType === MY_ACTIVITY_FEED);
-    }
-
-    function extractAthleteId(href) {
-        return href?.match(ATHLETE_HREF_PATTERN)?.[1] || null;
-    }
-
-    function findMyAthleteIdInHeader() {
-        for (const link of document.querySelectorAll(HEADER_ATHLETE_LINK_SELECTOR)) {
-            const athleteId = extractAthleteId(link.getAttribute('href'));
-            if (athleteId) {
-                return athleteId;
-            }
-        }
-        return null;
-    }
-
-    function countEntriesMatchingEachFilter() {
-        const counts = {};
-        FEED_FILTERS.forEach(filter => {
-            counts[filter.id] = 0;
-        });
-
-        filterMatchesByEntry.forEach(matches => {
-            FEED_FILTERS.forEach(filter => {
-                if (matches[filter.id]) {
-                    counts[filter.id] += 1;
-                }
-            });
-        });
-
-        return counts;
-    }
-
-    function refreshBadges() {
-        const counts = countEntriesMatchingEachFilter();
-        const feedType = getCurrentFeedType();
-
-        FEED_FILTERS.forEach(filter => {
-            const count = isFilterActiveOnFeed(filter, feedType) ? counts[filter.id] : 0;
-            updateBadge(filterControls[filter.id]?.badge, count);
-        });
-    }
-
-    function syncBodyFilterClasses() {
-        const feedType = getCurrentFeedType();
-        FEED_FILTERS.forEach(filter => {
-            document.body.classList.toggle(filter.activeBodyClass, isFilterActiveOnFeed(filter, feedType));
-        });
-    }
-
-    function syncFilterUi() {
-        FEED_FILTERS.forEach(filter => {
-            updateButtonStyle(filterControls[filter.id]?.button, isFilterEnabled(filter));
-        });
-        refreshBadges();
-    }
-
-    function toggleFilter(filter) {
-        const enabled = !enabledToggleFilters[filter.id];
-        enabledToggleFilters[filter.id] = enabled;
-        tryPersistPreference(filter.storageKey, String(enabled));
-        syncBodyFilterClasses();
-        syncFilterUi();
-    }
-
-    const VIRTUAL_ACTIVITY_TAG_FRAGMENTS = [
-        'virtual',     // en, es, pt
-        'virtuel',     // fr, da
-        'virtuale',    // it
-        'virtuell',    // de, sv, no
-        'virtueel',    // nl
-        'virtuaali',   // fi
-        'wirtualn',    // pl
-        'virtuáln',    // cs
-        'виртуальн',   // ru
-        'віртуальн',   // uk
-        'バーチャル',  // ja
-        '가상',        // ko
-        '虚拟',        // zh-cn
-        '虛擬',        // zh-tw
-        'sanal'        // tr
-    ];
-
-    function isVirtualActivity(entry) {
-        const tag = normalizeText(entry.querySelector(ACTIVITY_TAG_SELECTOR)?.textContent);
-        return VIRTUAL_ACTIVITY_TAG_FRAGMENTS.some(fragment => tag.includes(fragment));
-    }
-
-    function normalizeText(value) {
-        return (value || '').trim().toLowerCase();
-    }
-
-    function hasUploadedMedia(entry) {
-        return [...entry.querySelectorAll(MEDIA_SELECTOR)]
-            .some(media => !media.querySelector(GENERATED_IMAGE_SELECTOR));
-    }
-
-    function isMyPost(entry) {
-        if (!myAthleteId) {
-            return false;
-        }
-        const ownerLink = entry.querySelector(OWNER_LINK_SELECTOR);
-        return extractAthleteId(ownerLink?.getAttribute('href')) === myAthleteId;
-    }
-
-    // Strava sometimes ships untranslated icon titles such as
-    // "strava.activities.types_v2.mountainbikeride". The translations still sit
-    // in the page's i18n store under views.activity_types, keyed by the same
-    // suffix, so look them up there in the viewer's language.
-    const UNTRANSLATED_ACTIVITY_TYPE_PATTERN = /^strava\.activities\.types(?:_v\d+)?\.([a-z0-9_]+)$/i;
-    let pageActivityTypeLabels;
-
-    function getPageActivityTypeLabels() {
-        if (pageActivityTypeLabels !== undefined) {
-            return pageActivityTypeLabels;
-        }
-        pageActivityTypeLabels = null;
-        try {
-            const store = window.__NEXT_DATA__?.props?.initialI18nStore;
-            if (store && typeof store === 'object') {
-                const lang = document.documentElement.lang;
-                const locales = [lang, lang?.split('-')[0], ...Object.keys(store)];
-                for (const locale of locales) {
-                    const labels = locale && store[locale]?.views?.activity_types;
-                    if (labels && typeof labels === 'object') {
-                        pageActivityTypeLabels = labels;
-                        break;
-                    }
-                }
-            }
-        } catch {
-            // Fall back to showing the raw type key.
-        }
-        return pageActivityTypeLabels;
-    }
-
-    function humanizeActivityType(value) {
-        const label = (value || '').trim();
-        const match = label.match(UNTRANSLATED_ACTIVITY_TYPE_PATTERN);
-        if (!match) {
-            return label;
-        }
-        const pageLabel = getPageActivityTypeLabels()?.[match[1].toLowerCase()];
-        if (typeof pageLabel === 'string' && pageLabel.trim()) {
-            return pageLabel.trim();
-        }
-        return match[1].replace(/_/g, ' ').replace(/^\w/, c => c.toUpperCase());
-    }
-
-    function getActivityTypes(entry) {
-        const types = new Map();
-        entry.querySelectorAll(ACTIVITY_TYPE_TITLE_SELECTOR).forEach(title => {
-            const label = humanizeActivityType(title.textContent);
-            const key = normalizeText(label);
-            if (key) {
-                types.set(key, label);
-            }
-        });
-        return [...types].map(([key, label]) => ({ key, label }));
-    }
-
-    function registerActivityTypes(types) {
-        let changed = false;
-        types.forEach(({ key, label }) => {
-            if (!activityTypeLabels.has(key) || activityTypeLabels.get(key) !== label) {
-                activityTypeLabels.set(key, label);
-                changed = true;
-            }
-        });
-        if (changed) {
-            renderActivityTypeMenu();
-        }
-    }
-
-    function hasOnlyHiddenActivityTypes(types) {
-        return types.length > 0 && types.every(({ key }) => hiddenActivityTypes.has(key));
-    }
-
-    function updateTrackedEntry(entry) {
-        const activityTypes = getActivityTypes(entry);
-        registerActivityTypes(activityTypes);
-
-        const entryDetails = {
-            hasMedia: hasUploadedMedia(entry),
-            isVirtual: isVirtualActivity(entry),
-            canStillGiveKudos: !!entry.querySelector(UNFILLED_KUDOS_SELECTOR),
-            isMyPost: isMyPost(entry),
-            activityTypes
+    function createToggleFilter({ title, icon, enabledByDefault = false, ...definition }) {
+        const filter = {
+            ...definition,
+            enabled: (localStorage.getItem(definition.storageKey) ?? String(enabledByDefault)) === 'true',
+            button: createButton({ title, onclick: () => toggleFilter(filter) }, icon)
         };
-        const matches = {};
-        FEED_FILTERS.forEach(filter => {
-            const matchesFilter = filter.hidesEntry(entryDetails);
-            matches[filter.id] = matchesFilter;
-            if (matchesFilter) {
-                entry.setAttribute(filter.hiddenEntryAttribute, 'true');
-            } else {
-                entry.removeAttribute(filter.hiddenEntryAttribute);
+        return filter;
+    }
+
+    function createFeedDropdownButton() {
+        return createButton({
+            id: FEED_DROPDOWN_BUTTON_ID,
+            title: 'Show more feed sources',
+            ariaExpanded: 'false',
+            onclick: ({ currentTarget }) => {
+                currentTarget.ariaExpanded = String(currentTarget.ariaExpanded === 'false');
             }
-        });
-        filterMatchesByEntry.set(entry, matches);
+        }, createChevronDownIcon());
     }
 
-    function clearEntryAttributes(entry) {
-        FEED_FILTERS.forEach(filter => entry.removeAttribute(filter.hiddenEntryAttribute));
+    function createIcon(viewBox, shapeName, shapeAttributes, ...shapeContent) {
+        const icon = createSvgElement('svg', { viewBox, width: 16, height: 16, fill: 'currentColor' });
+        icon.append(createSvgElement(shapeName, shapeAttributes, ...shapeContent));
+        return icon;
     }
 
-    function recheckTrackedEntries() {
-        for (const entry of filterMatchesByEntry.keys()) {
-            updateTrackedEntry(entry);
+    function createSvgElement(tagName, attributes, ...children) {
+        const element = document.createElementNS(SVG_NAMESPACE, tagName);
+        for (const [name, value] of Object.entries(attributes)) {
+            element.setAttribute(name, value);
         }
+        element.append(...children);
+        return element;
     }
 
-    function removeTrackedEntry(entry) {
-        if (!filterMatchesByEntry.delete(entry)) {
-            return;
-        }
-
-        clearEntryAttributes(entry);
-    }
-
-    function clearTrackedEntries() {
-        for (const entry of filterMatchesByEntry.keys()) {
-            clearEntryAttributes(entry);
-        }
-        filterMatchesByEntry.clear();
-    }
-
-    function collectClosestEntry(node, affectedEntries) {
-        if (!(node instanceof Element)) {
-            return;
-        }
-
-        const closestEntry = node.closest(FEED_ENTRY_SELECTOR);
-        if (closestEntry) {
-            affectedEntries.add(closestEntry);
-        }
-    }
-
-    function collectEntriesInChangedSubtree(node, affectedEntries) {
-        if (!(node instanceof Element)) {
-            return;
-        }
-
-        if (node.matches(FEED_ENTRY_SELECTOR)) {
-            affectedEntries.add(node);
-        }
-
-        node.querySelectorAll(FEED_ENTRY_SELECTOR).forEach(entry => {
-            affectedEntries.add(entry);
-        });
-
-        collectClosestEntry(node, affectedEntries);
-    }
-
-    function recheckEntriesAffectedByMutations(mutations) {
-        const affectedEntries = new Set();
-
-        mutations.forEach(mutation => {
-            collectClosestEntry(mutation.target, affectedEntries);
-            mutation.addedNodes.forEach(node => collectEntriesInChangedSubtree(node, affectedEntries));
-            mutation.removedNodes.forEach(node => collectEntriesInChangedSubtree(node, affectedEntries));
-        });
-
-        affectedEntries.forEach(entry => {
-            if (feedContainer && entry.isConnected && feedContainer.contains(entry)) {
-                updateTrackedEntry(entry);
-            } else {
-                removeTrackedEntry(entry);
-            }
-        });
-
-        refreshBadges();
-        applyStravaKudosButtonClass();
-    }
-
-    function observeCurrentFeedContainer() {
-        const nextFeedContainer = document.querySelector(FEED_CONTAINER_SELECTOR);
-
-        if (nextFeedContainer === feedContainer) {
-            return;
-        }
-
-        feedObserver?.disconnect();
-        feedObserver = null;
-        clearTrackedEntries();
-        feedContainer = nextFeedContainer;
-
-        if (!feedContainer) {
-            refreshBadges();
-            return;
-        }
-
-        feedObserver = new MutationObserver(recheckEntriesAffectedByMutations);
-        feedObserver.observe(feedContainer, { childList: true, subtree: true });
-        feedContainer.querySelectorAll(FEED_ENTRY_SELECTOR).forEach(updateTrackedEntry);
-        refreshBadges();
-        applyStravaKudosButtonClass();
-    }
-
-    function createBadge() {
-        const badge = document.createElement('span');
-        badge.style.cssText = `
-            position: absolute;
-            top: 0;
-            right: 0;
-            color: ${STRAVA_BLACK};
-            font-size: 10px;
-            font-weight: 700;
-            line-height: 1;
-            display: none;
-        `;
-        return badge;
-    }
-
-    function createSvg(viewBox, fill) {
-        const svg = document.createElementNS(SVG_NAMESPACE, 'svg');
-        svg.setAttribute('viewBox', viewBox);
-        svg.setAttribute('width', '16');
-        svg.setAttribute('height', '16');
-        svg.setAttribute('fill', fill);
-        svg.style.display = 'block';
-        return svg;
-    }
-
-    function createPathIcon(viewBox, pathData) {
-        const svg = createSvg(viewBox, 'currentColor');
-        const path = document.createElementNS(SVG_NAMESPACE, 'path');
-        path.setAttribute('d', pathData);
-        svg.appendChild(path);
-        return svg;
-    }
-
-    function createTextIcon(label) {
-        const svg = createSvg('0 0 16 16', 'none');
-        const text = document.createElementNS(SVG_NAMESPACE, 'text');
-        text.setAttribute('x', '8');
-        text.setAttribute('y', '12');
-        text.setAttribute('text-anchor', 'middle');
-        text.setAttribute('font-size', '11');
-        text.setAttribute('font-weight', '800');
-        text.setAttribute('font-family', 'Arial, sans-serif');
-        text.setAttribute('fill', 'currentColor');
-        text.textContent = label;
-        svg.appendChild(text);
-        return svg;
+    function createTextIcon(text) {
+        return createIcon('0 0 16 16', 'text', {
+            x: 8,
+            y: 12,
+            'text-anchor': 'middle',
+            'font-size': 11,
+            'font-weight': 800,
+            'font-family': 'Arial, sans-serif'
+        }, text);
     }
 
     function createCameraIcon() {
-        return createPathIcon(
-            '0 0 24 24',
-            'M12 5c-3.86 0-7 3.14-7 7s3.14 7 7 7 7-3.14 7-7-3.14-7-7-7zm0-2c1.1 0 2 .9 2 2h3.17C18.6 5 19 5.4 19 5.83V7h1c1.1 0 2 .9 2 2v9c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V9c0-1.1.9-2 2-2h1V5.83C5 5.4 5.4 5 5.83 5H9c0-1.1.9-2 2-2zm0 5c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5zm0 2c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3z'
-        );
+        return createIcon('0 0 24 24', 'path', {
+            d: 'M12 5c-3.86 0-7 3.14-7 7s3.14 7 7 7 7-3.14 7-7-3.14-7-7-7zm0-2c1.1 0 2 .9 2 2h3.17C18.6 5 19 5.4 19 5.83V7h1c1.1 0 2 .9 2 2v9c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V9c0-1.1.9-2 2-2h1V5.83C5 5.4 5.4 5 5.83 5H9c0-1.1.9-2 2-2zm0 5c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5zm0 2c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3z'
+        });
     }
 
     function createFilledKudosIcon() {
-        return createPathIcon(
-            '0 0 16 16',
-            'M14.625 10.96V9.5l.275-.338A1.94 1.94 0 0013.394 6H8.6l.496-4.055A1.735 1.735 0 007.374 0a.578.578 0 00-.527.34l-2.5 5.556a.667.667 0 01-.184.24L1.243 8.55A.667.667 0 001 9.064v3.603C1 13.403 1.597 14 2.333 14h1.468l1.163.776c.219.146.477.224.74.224h6.171A2.125 2.125 0 0014 12.875v-.395l.112-.13c.331-.387.513-.88.513-1.39z'
-        );
+        return createIcon('0 0 16 16', 'path', {
+            d: 'M14.625 10.96V9.5l.275-.338A1.94 1.94 0 0013.394 6H8.6l.496-4.055A1.735 1.735 0 007.374 0a.578.578 0 00-.527.34l-2.5 5.556a.667.667 0 01-.184.24L1.243 8.55A.667.667 0 001 9.064v3.603C1 13.403 1.597 14 2.333 14h1.468l1.163.776c.219.146.477.224.74.224h6.171A2.125 2.125 0 0014 12.875v-.395l.112-.13c.331-.387.513-.88.513-1.39z'
+        });
     }
 
     function createChevronDownIcon() {
-        return createPathIcon(
-            '0 0 16 16',
-            'M14.384 5.5L8.796 11.09c-.44.44-1.152.44-1.591 0L1.616 5.5l.884-.884 5.5 5.5 5.5-5.5z'
-        );
+        return createIcon('0 0 16 16', 'path', {
+            d: 'M14.384 5.5L8.796 11.09c-.44.44-1.152.44-1.591 0L1.616 5.5l.884-.884 5.5 5.5 5.5-5.5z'
+        });
     }
 
     function createFunnelIcon() {
-        return createPathIcon(
-            '0 0 16 16',
-            'M1.5 2h13L9.75 7.35v4.4l-3.5 2.25V7.35L1.5 2zm2.22 1.25L7.5 7.51v4.2l1-.64V7.51l3.78-4.26H3.72z'
-        );
-    }
-
-    function createFilterButton(filter) {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.title = filter.title;
-        button.dataset.stravaFilterControl = 'true';
-        button.style.cssText = FILTER_BUTTON_STYLE;
-        button.appendChild(filter.iconFactory());
-
-        const badge = createBadge();
-        button.appendChild(badge);
-        updateButtonStyle(button, isFilterEnabled(filter));
-
-        button.addEventListener('click', (event) => {
-            event.preventDefault();
-            toggleFilter(filter);
+        return createIcon('0 0 16 16', 'path', {
+            d: 'M1.5 2h13L9.75 7.35v4.4l-3.5 2.25V7.35L1.5 2zm2.22 1.25L7.5 7.51v4.2l1-.64V7.51l3.78-4.26H3.72z'
         });
-
-        return { button, badge };
     }
 
-    function applyActivityTypeSelection() {
-        recheckTrackedEntries();
-        saveHiddenActivityTypes();
-        syncBodyFilterClasses();
-        renderActivityTypeMenu();
-        syncFilterUi();
+    function getCurrentFeed() {
+        return new URLSearchParams(window.location.search).get('feed_type') ?? FOLLOWING_FEED;
+    }
+
+    function hasUploadedMedia(entry) {
+        return entry.querySelectorAll(MEDIA_SELECTOR).values()
+            .some(media => !media.querySelector(STRAVA_GENERATED_IMAGE_SELECTOR));
+    }
+
+    function isVirtualActivity(entry) {
+        const typeTitles = entry.querySelectorAll(ACTIVITY_TYPE_TITLE_SELECTOR);
+        return typeTitles.length > 0
+            && typeTitles.values().every(title => title.textContent.startsWith(VIRTUAL_ACTIVITY_TYPE_PREFIX));
+    }
+
+    function isMyPost(entry) {
+        return entry.querySelector(OWNER_LINK_SELECTOR)?.getAttribute('href') === MY_ATHLETE_HREF;
+    }
+
+    function hasOnlyHiddenActivityTypes(entry) {
+        const types = getActivityTypes(entry);
+        return types.size > 0 && types.isSubsetOf(hiddenActivityTypes);
+    }
+
+    function getActivityTypes(entry) {
+        return new Set(entry.querySelectorAll(ACTIVITY_TYPE_TITLE_SELECTOR).values()
+            .map(title => STRAVA_ACTIVITY_TYPE_LABELS[title.textContent.slice(ACTIVITY_TYPE_TITLE_PREFIX.length)])
+            .filter(Boolean));
+    }
+
+    function toggleFilter(filter) {
+        filter.enabled = !filter.enabled;
+        syncControls();
+        localStorage.setItem(filter.storageKey, String(filter.enabled));
+    }
+
+    function applyHiddenActivityTypes() {
+        refreshEntries(document.querySelectorAll(FEED_ENTRY_SELECTOR));
+        localStorage.setItem(ACTIVITY_TYPE_STORAGE_KEY, JSON.stringify([...hiddenActivityTypes]));
     }
 
     function setActivityTypeVisible(type, visible) {
@@ -635,312 +395,125 @@
         } else {
             hiddenActivityTypes.add(type);
         }
-        applyActivityTypeSelection();
+        applyHiddenActivityTypes();
     }
 
     function showAllActivityTypes() {
-        if (hiddenActivityTypes.size === 0) {
-            return;
-        }
         hiddenActivityTypes.clear();
-        applyActivityTypeSelection();
+        renderActivityTypeMenu();
+        applyHiddenActivityTypes();
     }
 
     function renderActivityTypeMenu() {
-        const menu = filterControls[ACTIVITY_TYPE_FILTER_ID]?.menu;
-        if (!menu) {
-            return;
-        }
-
-        menu.replaceChildren();
-
-        const header = document.createElement('div');
-        header.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:16px; padding:8px 12px 4px;';
-
-        const heading = document.createElement('strong');
-        heading.textContent = 'Activity types';
-        heading.style.cssText = 'font-size:13px; white-space:nowrap;';
-        header.appendChild(heading);
-
-        if (hiddenActivityTypes.size > 0) {
-            const showAll = document.createElement('button');
-            showAll.type = 'button';
-            showAll.textContent = 'Show all';
-            showAll.style.cssText = `
-                padding:0; border:0; background:none; color:${BUTTON_ACTIVE_COLOR};
-                cursor:pointer; font:inherit; font-size:12px; white-space:nowrap;
-            `;
-            showAll.addEventListener('click', showAllActivityTypes);
-            header.appendChild(showAll);
-        }
-        menu.appendChild(header);
-
-        const types = [...activityTypeLabels.entries()]
-            .sort((left, right) => left[1].localeCompare(right[1]));
-
-        if (types.length === 0) {
-            const empty = document.createElement('div');
-            empty.textContent = 'Types will appear as activities load.';
-            empty.style.cssText = `padding:4px 12px 11px; color:${STRAVA_TEXT_MUTED}; font-size:12px; white-space:nowrap;`;
-            menu.appendChild(empty);
-            return;
-        }
-
-        // Fit every type without scrolling: dense rows, and extra columns
-        // (filled top to bottom, so the order stays alphabetical) as the list grows.
-        const columns = Math.ceil(types.length / ACTIVITY_TYPE_MENU_ROWS_PER_COLUMN);
-        const rows = Math.ceil(types.length / columns);
-        const list = document.createElement('div');
-        list.style.cssText = `
-            display:grid; grid-auto-flow:column; column-gap:12px;
-            grid-template-rows:repeat(${rows}, auto);
-            padding:0 6px 6px;
-        `;
-        types.forEach(([type, label]) => {
-            const option = document.createElement('label');
-            option.style.cssText = 'display:flex; align-items:center; gap:6px; padding:2px 6px; cursor:pointer; font-size:12px; line-height:16px; white-space:nowrap;';
-
-            const checkbox = document.createElement('input');
-            checkbox.type = 'checkbox';
-            checkbox.style.cssText = 'margin:0; width:13px; height:13px; flex-shrink:0;';
-            checkbox.checked = !hiddenActivityTypes.has(type);
-            checkbox.addEventListener('change', () => setActivityTypeVisible(type, checkbox.checked));
-
-            const text = document.createElement('span');
-            text.textContent = label;
-            option.appendChild(checkbox);
-            option.appendChild(text);
-            list.appendChild(option);
-        });
-        menu.appendChild(list);
+        activityTypeMenu.replaceChildren(
+            createElement('div', { className: 'type-menu-header' },
+                createElement('strong', { textContent: 'Activity types' }),
+                createElement('button', { type: 'button', textContent: 'Show all', onclick: showAllActivityTypes })
+            ),
+            knownActivityTypes.size > 0
+                ? createActivityTypeOptions()
+                : createElement('div', { className: 'type-menu-empty', textContent: 'Types will appear as activities load.' })
+        );
     }
 
-    function closeActivityTypeMenu() {
-        const control = filterControls[ACTIVITY_TYPE_FILTER_ID];
-        if (!control) {
-            return;
+    function createActivityTypeOptions() {
+        const types = [...knownActivityTypes].sort((left, right) => left.localeCompare(right));
+        return createElement('div', { className: 'type-menu-options' }, ...types.map(createActivityTypeOption));
+    }
+
+    function createActivityTypeOption(type) {
+        return createElement('label', {},
+            createElement('input', {
+                type: 'checkbox',
+                checked: !hiddenActivityTypes.has(type),
+                onchange: ({ target }) => setActivityTypeVisible(type, target.checked)
+            }),
+            type
+        );
+    }
+
+    function rememberActivityTypes(entries) {
+        const newTypes = new Set(entries.flatMap(entry => [...getActivityTypes(entry)])).difference(knownActivityTypes);
+        if (newTypes.size > 0) {
+            newTypes.forEach(type => knownActivityTypes.add(type));
+            renderActivityTypeMenu();
         }
-        control.menu.style.display = 'none';
-        control.button.setAttribute('aria-expanded', 'false');
     }
 
-    function createActivityTypeFilterControl() {
-        const root = document.createElement('div');
-        root.style.cssText = 'position:relative; display:inline-flex;';
-
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.title = 'Filter by activity type';
-        button.dataset.stravaFilterControl = 'true';
-        button.setAttribute('aria-haspopup', 'menu');
-        button.setAttribute('aria-expanded', 'false');
-        button.style.cssText = FILTER_BUTTON_STYLE;
-        button.appendChild(createFunnelIcon());
-
-        const badge = createBadge();
-        button.appendChild(badge);
-
-        const menu = document.createElement('div');
-        menu.setAttribute('role', 'menu');
-        menu.style.cssText = `
-            position:absolute; top:34px; right:0; z-index:1000;
-            display:none; min-width:190px;
-            color:${STRAVA_TEXT}; background:var(--color-corewhite, #fff);
-            border:1px solid ${STRAVA_BORDER}; border-radius:${STRAVA_RADIUS};
-            box-shadow:0 6px 10px rgba(0,0,0,.05);
-        `;
-
-        button.addEventListener('click', (event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            const opening = menu.style.display === 'none';
-            menu.style.display = opening ? 'block' : 'none';
-            button.setAttribute('aria-expanded', String(opening));
-        });
-        root.addEventListener('click', event => event.stopPropagation());
-        root.appendChild(button);
-        root.appendChild(menu);
-
-        return { root, button, badge, menu };
-    }
-
-    function createFeedTypeToggle() {
-        const container = document.createElement('div');
-        container.id = FEED_TYPE_TOGGLE_ID;
-        container.style.cssText = 'display:inline-flex; gap:8px; flex-shrink:0;';
-
-        FEED_TYPES.forEach(feedType => {
-            const tab = document.createElement('a');
-            tab.href = feedType.url;
-            tab.textContent = feedType.label;
-            tab.dataset.feedType = feedType.id;
-            tab.style.cursor = 'pointer';
-            tab.style.textDecoration = 'none';
-            tab.style.borderBottom = '2px solid transparent';
-            tab.addEventListener('click', (event) => {
-                event.preventDefault();
-                if (feedType.id !== getCurrentFeedType()) {
-                    window.location.assign(feedType.url);
-                }
-            });
-            container.appendChild(tab);
-        });
-
-        applyFeedTypeToggleState(container);
-        return container;
-    }
-
-    function applyFeedTypeToggleState(container) {
-        const current = getCurrentFeedType();
-        container.querySelectorAll('[data-feed-type]').forEach(tab => {
-            const active = tab.dataset.feedType === current;
-            tab.style.borderBottomColor = active ? BUTTON_ACTIVE_COLOR : 'transparent';
-            tab.style.fontWeight = active ? '700' : '400';
-            tab.style.color = active ? FEED_TAB_ACTIVE_COLOR : FEED_TAB_INACTIVE_COLOR;
-        });
-    }
-
-    function mountFeedControlsIfNeeded() {
-        if (document.getElementById(FILTER_WRAPPER_ID)) {
-            return;
+    function refreshEntries(entries) {
+        rememberActivityTypes([...entries]);
+        for (const filter of FEED_FILTERS) {
+            for (const entry of entries) {
+                entry.toggleAttribute(hiddenEntryAttribute(filter), filter.hidesEntry(entry));
+            }
         }
+        syncControls();
+        copyStravaButtonClass();
+    }
 
+    function countMatchingEntries(filter) {
+        return document.querySelectorAll(`[${hiddenEntryAttribute(filter)}]`).length;
+    }
+
+    function syncControls() {
+        const currentFeed = getCurrentFeed();
+        for (const [feed, tab] of FEED_TABS) {
+            tab.ariaCurrent = feed === currentFeed ? 'page' : null;
+        }
+        for (const filter of FEED_FILTERS) {
+            const active = filter.enabled && !(filter.disabledOnMyActivityFeed && currentFeed === MY_ACTIVITY_FEED);
+            document.body.classList.toggle(activeFilterBodyClass(filter), active);
+            filter.button.ariaPressed = String(filter.enabled);
+            filter.button.dataset.hiddenCount = active ? countMatchingEntries(filter) : 0;
+        }
+    }
+
+    function copyStravaButtonClass() {
+        const kudosButton = document.querySelector(KUDOS_BUTTON_SELECTOR);
+        if (kudosButton) {
+            for (const button of controls.querySelectorAll(':scope > div > button')) {
+                button.className = kudosButton.className;
+            }
+        }
+    }
+
+    function mountControls() {
         const feedSourceForm = document.getElementById(FEED_SOURCE_INPUT_ID)?.closest('form');
-        if (!feedSourceForm) {
-            return;
-        }
-
-        const wrapper = document.createElement('div');
-        wrapper.id = FILTER_WRAPPER_ID;
-        wrapper.style.cssText = 'display:flex; align-items:center; flex-shrink:0; gap:5px;';
-
-        FEED_FILTERS.forEach(filter => {
-            if (filter.id === ACTIVITY_TYPE_FILTER_ID) {
-                const control = createActivityTypeFilterControl();
-                filterControls[filter.id] = control;
-                wrapper.appendChild(control.root);
-                renderActivityTypeMenu();
-                return;
-            }
-            const control = createFilterButton(filter);
-            filterControls[filter.id] = control;
-            wrapper.appendChild(control.button);
-        });
-
-        const controlsRow = document.createElement('div');
-        controlsRow.id = FILTER_CONTROL_ROW_ID;
-        controlsRow.style.cssText = 'display:flex; align-items:center; flex-wrap:nowrap; gap:32px; width:max-content; max-width:100%;';
-
-        const feedSourceControls = document.createElement('div');
-        feedSourceControls.style.cssText = 'display:flex; align-items:center; gap:6px; flex-shrink:0;';
-
-        feedSourceForm.style.flexShrink = '0';
-        feedSourceForm.style.display = 'none';
-        feedSourceForm.parentNode.insertBefore(controlsRow, feedSourceForm);
-        feedSourceControls.appendChild(createFeedTypeToggle());
-        feedSourceControls.appendChild(createFeedSourceDropdownButton(feedSourceForm));
-        feedSourceControls.appendChild(feedSourceForm);
-        controlsRow.appendChild(feedSourceControls);
-        controlsRow.appendChild(wrapper);
-        syncFilterUi();
-    }
-
-    function createFeedSourceDropdownButton(feedSourceForm) {
-        const button = document.createElement('button');
-        button.id = DROPDOWN_REVEAL_ID;
-        button.type = 'button';
-        button.title = 'Show more feed sources';
-        button.setAttribute('aria-haspopup', 'menu');
-        button.setAttribute('aria-expanded', 'false');
-        button.style.cssText = 'border:none; padding:2px 4px; line-height:0; flex-shrink:0;';
-        button.appendChild(createChevronDownIcon());
-        button.addEventListener('click', (event) => {
-            event.preventDefault();
-            const opening = feedSourceForm.style.display === 'none';
-            feedSourceForm.style.display = opening ? '' : 'none';
-            button.setAttribute('aria-expanded', String(opening));
-        });
-        return button;
-    }
-
-    // Strava's CSS-module class names are hashed per build, so borrow the live
-    // kudos button's class to make our buttons look like Strava's own.
-    function applyStravaKudosButtonClass() {
-        if (!stravaKudosButtonClass) {
-            const kudosButton = document.querySelector('[data-testid="kudos_button"]');
-            if (!kudosButton) {
-                return;
-            }
-            stravaKudosButtonClass = kudosButton.className;
-        }
-        document.querySelectorAll(`#${FILTER_WRAPPER_ID} [data-strava-filter-control="true"]`).forEach(button => {
-            if (button.dataset.stravaClassApplied !== 'true') {
-                button.className = stravaKudosButtonClass;
-                button.dataset.stravaClassApplied = 'true';
-            }
-        });
-        const reveal = document.getElementById(DROPDOWN_REVEAL_ID);
-        if (reveal && reveal.dataset.stravaClassApplied !== 'true') {
-            reveal.className = stravaKudosButtonClass;
-            reveal.dataset.stravaClassApplied = 'true';
+        if (feedSourceForm && !controls.contains(feedSourceForm)) {
+            feedSourceForm.replaceWith(controls);
+            feedDropdown.replaceChildren(feedSourceForm);
         }
     }
 
-    function scheduleDashboardRefresh() {
-        if (dashboardRefreshScheduled) {
-            return;
-        }
-
-        dashboardRefreshScheduled = true;
-        requestAnimationFrame(refreshDashboardAfterDomChange);
+    function findEntriesChangedBy({ target, addedNodes }) {
+        const addedElements = [...addedNodes].filter(node => node instanceof Element);
+        return [
+            target.closest(FEED_ENTRY_SELECTOR),
+            ...addedElements.filter(element => element.matches(FEED_ENTRY_SELECTOR)),
+            ...addedElements.flatMap(element => [...element.querySelectorAll(FEED_ENTRY_SELECTOR)])
+        ].filter(Boolean);
     }
 
-    function refreshDashboardAfterDomChange() {
-        dashboardRefreshScheduled = false;
-        mountFeedControlsIfNeeded();
-
-        // The header can render after the feed; "Hide my own posts" needs the
-        // athlete id from it, so recheck the feed once the id shows up.
-        const previousAthleteId = myAthleteId;
-        myAthleteId ??= findMyAthleteIdInHeader();
-        observeCurrentFeedContainer();
-        if (myAthleteId !== previousAthleteId) {
-            recheckTrackedEntries();
-            refreshBadges();
-        }
-        syncBodyFilterClasses();
+    function handlePageChanges(mutations) {
+        mountControls();
+        refreshEntries(new Set(mutations.flatMap(findEntriesChangedBy)));
     }
 
-    function syncFeedTypeToggle() {
-        const toggle = document.getElementById(FEED_TYPE_TOGGLE_ID);
-        if (toggle) {
-            applyFeedTypeToggleState(toggle);
-        }
-    }
-
-    function syncFiltersAfterFeedNavigation() {
-        syncBodyFilterClasses();
-        refreshBadges();
-        syncFeedTypeToggle();
+    function isAnotherCopyAlreadyRunning() {
+        return document.getElementById(STYLE_ELEMENT_ID) !== null;
     }
 
     function initialize() {
-        loadFilterPreferences();
-        installFilterStyles();
-        syncBodyFilterClasses();
-        mountFeedControlsIfNeeded();
-        myAthleteId = findMyAthleteIdInHeader();
-        observeCurrentFeedContainer();
-        new MutationObserver(scheduleDashboardRefresh).observe(document.body, { childList: true, subtree: true });
-        syncFilterUi();
-        navigation.addEventListener('currententrychange', syncFiltersAfterFeedNavigation);
-        document.addEventListener('click', closeActivityTypeMenu);
-        document.addEventListener('keydown', event => {
-            if (event.key === 'Escape') {
-                closeActivityTypeMenu();
-            }
-        });
+        activityTypeFilter.button.popoverTargetElement = activityTypeMenu;
+        installStyles();
+        renderActivityTypeMenu();
+        mountControls();
+        refreshEntries(document.querySelectorAll(FEED_ENTRY_SELECTOR));
+        new MutationObserver(handlePageChanges).observe(document.body, { childList: true, subtree: true });
+        navigation.addEventListener('currententrychange', syncControls);
     }
 
-    initialize();
+    if (!isAnotherCopyAlreadyRunning()) {
+        initialize();
+    }
 })();

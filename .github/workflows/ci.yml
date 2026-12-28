@@ -19,7 +19,7 @@ jobs:
         with:
           python-version: '3.x'
 
-      - name: Check the userscript, regenerate the derived files and lint the extension
+      - name: Regenerate the derived files and lint the extension
         run: python scripts/check.py
 
       # The userscript is the source of truth; a diff here means someone edited a

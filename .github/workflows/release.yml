@@ -23,7 +23,7 @@ jobs:
       - name: Check that the tag matches the userscript version
         run: grep -Eq "^// @version +${GITHUB_REF_NAME#v}$" strava-photo-filter-toggle.user.js
 
-      - name: Check the userscript, regenerate the derived files and lint the extension
+      - name: Regenerate the derived files and lint the extension
         run: python scripts/check.py
 
       - name: Verify the committed generated files are current
@@ -95,7 +95,7 @@ jobs:
       - name: Submit the zip to Firefox Add-ons as a listed version
         run: |
           unzip -q "dist/strava-feed-filters-${GITHUB_REF_NAME#v}.zip" -d extension
-          npx --yes web-ext@10.8.0 sign --channel=listed --source-dir=extension --artifacts-dir=signed --approval-timeout=0
+          npx --yes web-ext@10.10.0 sign --channel=listed --source-dir=extension --artifacts-dir=signed --approval-timeout=0
         env:
           WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
           WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}

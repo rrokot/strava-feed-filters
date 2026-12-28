@@ -32,7 +32,6 @@ def main() -> None:
     if git("branch", "--show-current") != "main":
         sys.exit("Releases are cut from main")
 
-    # Only the version differs after the bump, so a script that passes now passes then.
     check()
     if git("status", "--porcelain", "--untracked-files=no"):
         sys.exit("The generated files were stale; commit the regenerated ones first")

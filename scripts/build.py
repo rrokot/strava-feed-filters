@@ -12,8 +12,7 @@ from project import ROOT, USER_SCRIPT_PATH, find_version
 EXTENSION_DIR = ROOT / "extension"
 MANIFEST_PATH = EXTENSION_DIR / "manifest.json"
 CONTENT_SCRIPT_PATH = EXTENSION_DIR / "content.js"
-# Tampermonkey polls this stub, not the whole script, to check for updates.
-METADATA_STUB_PATH = ROOT / "strava-photo-filter-toggle.meta.js"
+TAMPERMONKEY_UPDATE_CHECK_STUB_PATH = ROOT / "strava-photo-filter-toggle.meta.js"
 DIST_DIR = ROOT / "dist"
 
 METADATA_PATTERN = re.compile(r"(?s)\A(// ==UserScript==\n.*?\n// ==/UserScript==\n)\n")
@@ -57,7 +56,7 @@ def build() -> Path:
     version = find_version(metadata_match.group(1)).group("version")
 
     update_manifest_version(version)
-    write_if_changed(METADATA_STUB_PATH, metadata_match.group(1))
+    write_if_changed(TAMPERMONKEY_UPDATE_CHECK_STUB_PATH, metadata_match.group(1))
     write_if_changed(CONTENT_SCRIPT_PATH, userscript[metadata_match.end():])
 
     DIST_DIR.mkdir(exist_ok=True)

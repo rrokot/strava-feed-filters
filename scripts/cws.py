@@ -51,7 +51,7 @@ def publish(item: StoreItem, zip_path: Path) -> None:
         upload_state = item.call("fetchStatus").get("lastAsyncUploadState")
     if upload_state != "SUCCEEDED":
         sys.exit(f"Upload of {zip_path.name} ended as {upload_state}: {json.dumps(upload)}")
-    print(f"Uploaded {upload.get('crxVersion', zip_path.name)}")
+    print(f"Uploaded {zip_path.name}")
 
     body = json.dumps({"publishType": "DEFAULT_PUBLISH"}).encode()
     published = item.call("publish", "POST", body, "application/json")

@@ -8,9 +8,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 USER_SCRIPT_PATH = ROOT / "strava-photo-filter-toggle.user.js"
 
-# The userscript's // @version line is the only place the version is written by hand.
 VERSION_PATTERN = re.compile(
-    r"^(?P<prefix>// @version\s+)(?P<version>(?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+))$",
+    r"^(?P<prefix>// @version\s+)(?P<version>\d+\.\d+\.\d+)$",
     re.MULTILINE,
 )
 

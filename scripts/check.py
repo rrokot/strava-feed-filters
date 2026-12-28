@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the userscript, regenerate the derived files and lint the extension.
+"""Regenerate the derived files and lint the extension.
 
 CI runs this on every push, and scripts/release.py runs it before tagging, so a
 release can't be tagged with a script the stores would reject.
@@ -9,10 +9,10 @@ import subprocess
 import sys
 
 from build import EXTENSION_DIR, build
-from project import ROOT, USER_SCRIPT_PATH
+from project import ROOT
 
 
-WEB_EXT = "web-ext@10.8.0"
+WEB_EXT = "web-ext@10.10.0"
 
 
 def run(*command: str) -> None:
@@ -24,7 +24,6 @@ def run(*command: str) -> None:
 
 
 def check() -> None:
-    run("node", "--check", str(USER_SCRIPT_PATH))
     print(build())
     run("npx", "--yes", WEB_EXT, "lint", f"--source-dir={EXTENSION_DIR}")
 
